@@ -8,7 +8,7 @@ wrap_x86_64.o: ../common-files/wrap_x86_64.S
 	$(CC) -DFUNC=ppm_magick -c $< -o $@
 
 test: solution
-	@set -a; [ -f config.env ] && . ./config.env; set +a; ../../../../common/nejudge.py --source-file solution.S
+	@set -a; [ -f config.env ] && . ./config.env; set +a; ../../../nejudge/test.py --source-file solution.S
 
 clean:
 	@rm -f solution solution.o main.o wrap_x86_64.o
