@@ -1,3 +1,3 @@
         .intel_syntax noprefix
-        .global main
-main:
+        .global ppm_magick
+ppm_magick:
