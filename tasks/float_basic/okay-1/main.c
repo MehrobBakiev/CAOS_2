@@ -1,5 +1,5 @@
 #include <stdio.h>
-#include "../common-files/simpleasan.h"
+#include "../../common-files/simpleasan.h"
 
 void wrap(double a, double b, double *r);
 
