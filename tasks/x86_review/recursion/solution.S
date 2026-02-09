@@ -5,8 +5,8 @@ ackermann:
         mov     rbp, rsp
         push    rbx
         push    r12
-        mov     r12, rsi
         mov     rbx, rdi
+        mov     r12, rsi
         test    rbx, rbx
         jne     .m
         lea     rax, [r12 + 1]
