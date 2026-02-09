@@ -11,12 +11,27 @@ grade:
     - if: $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME =~ /contributing/ || $CI_COMMIT_BRANCH =~ /contributing/
       when: never
     - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
-      when: on_success
+      when: never
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       when: on_success
-    - if: $CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH
-      when: manual
-    - when: on_success
+    - when: never
+  script:
+    - . /opt/checker/venv/bin/activate
+    - python3 -m checker grade . /opt/caos
+  timeout: 10 minutes
+
+grade_snake:
+  image: $REGISTRY/testenv-image:snake
+  rules:
+    - if: $CI_PROJECT_NAME =~ /^public-20\d\d/
+      when: never
+    - if: $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME =~ /contributing/ || $CI_COMMIT_BRANCH =~ /contributing/
+      when: never
+    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
+      when: never
+    - if: $CI_COMMIT_BRANCH == 'snake'
+      when: on_success
+    - when: never
   script:
     - . /opt/checker/venv/bin/activate
     - python3 -m checker grade . /opt/caos

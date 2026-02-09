@@ -1,0 +1,85 @@
+version: 1
+
+default_parameters:
+  task_type: bench
+  timeout: 180
+  allow_change: []
+
+  forbidden_checker: ./check_forbidden
+  forbidden: []
+  forbidden_files: []
+  forbidden_white_list: []
+
+  clang_tidy: true
+  no_detect_leaks: false
+  lint_patterns: ["**/*.h", "**/*.cpp"]
+
+  tests: []
+  benchmark: null
+  args: []
+  paths_whitelist: []
+  lock_network: true
+  flag: null
+
+  crash_me: false
+  binary_name: ""
+  exec_args: []
+
+structure:
+  ignore_patterns: ["build*", ".git", "*.docker", ".releaser-ci.yml",
+    ".vscode", ".mypy_cache", "private", ".dockerignore", "__legacy"]
+  public_patterns: ["CMakeLists.txt", "test.cpp"]
+  private_patterns: [".checker.yml", ".manytask.yml", ".task.yml",
+    ".group.yml"]
+
+export:
+  destination: https://gitlab.qcourse.ru/caos2-ami/public-2025
+  default_branch: main
+  commit_message: "chore(auto): export new tasks"
+  templates: search
+
+testing:
+  changes_detection: branch_name
+
+  search_plugins: ["tools/plugins"]
+
+  tasks_pipeline:
+    - name: Copy files
+      run: copy_files
+      fail: fast
+      args:
+        script: echo ${{ global.repo_dir + '/' + task.task_sub_path }}
+        source_dir: ${{ global.repo_dir + '/' + task.task_sub_path }}
+        target_dir: ${{ global.ref_dir + '/' + task.task_sub_path }}
+        patterns: ${{ parameters.allow_change }}
+        ignore_patterns: []
+
+    - name: "Run tests"
+      run: "make_test"
+      register_output: "make_test_result"
+      args:
+        task_dir: ${{ global.ref_dir + '/' + task.task_sub_path }}
+        timeout: ${{ parameters.timeout }}
+
+  report_pipeline:
+    - name: "Aggregate score"
+      run_if: ${{ not parameters.merge_request_task }}
+      run: "aggregate"
+      register_output: "final_score"
+      args:
+        scores: ["${{ outputs.make_test_result.percentage }}"]
+        weights: [1.0]
+        strategy: "mean"
+
+    - name: Report Score Manytask
+      run: report_score_manytask
+      args:
+        origin: ${{ global.repo_dir + '/' + task.task_sub_path }}
+        patterns: ${{ parameters.allow_change }}
+        username: ${{ env._data.get("CI_PROJECT_NAME".encode("utf-8"), "") }}
+        task_name: ${{ task.task_name }}
+        score: null
+        report_url: https://manytask.qcourse.ru/api/caos2-ami/report
+        report_token: ${{ env._data.get("TESTER_TOKEN".encode("utf-8"), "") }}
+        check_deadline: true
+        send_time: ${{ env._data.get("CI_PIPELINE_CREATED_AT".encode("utf-8"), "2100-01-01T00:00:00Z") }}
