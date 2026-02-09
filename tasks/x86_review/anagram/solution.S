@@ -1,4 +1,5 @@
         .intel_syntax noprefix
+        .text
         .global main
 main:
         push    rbp
