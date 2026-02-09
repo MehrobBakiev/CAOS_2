@@ -34,5 +34,5 @@ grade_snake:
     - when: never
   script:
     - . /opt/checker/venv/bin/activate
-    - python3 -m checker grade . /opt/caos
+    - python3 -m checker grade . /opt/caos --branch snake
   timeout: 10 minutes
