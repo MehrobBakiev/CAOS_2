@@ -29,7 +29,7 @@ ackermann:
         call    ackermann
 
 .e:
-        pop     rbx
         pop     r12
+        pop     rbx
         pop     rbp
         ret
