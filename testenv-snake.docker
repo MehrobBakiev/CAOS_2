@@ -2,8 +2,10 @@ ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends sudo \
+ && apt-get install -y --no-install-recommends qemu-system-x86 \
  && rm -rf /var/lib/apt/lists/*
+
+RUN pip3 install qemu qemu.qmp
 
 COPY . /opt/tmp/caos
 RUN mv /opt/tmp/caos/.checker-snake.yml /opt/tmp/caos/.checker.yml
