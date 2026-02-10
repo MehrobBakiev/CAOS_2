@@ -12,11 +12,11 @@ bsearch40:
         mov     rbx, rdi
         mov     r12, rsi
 
-        lea     rdi, [rip + k0]
+        lea     rdi, k0[rip]
         mov     rsi, rbx
         mov     rdx, r12
         mov     ecx, 4
-        lea     r8,  [rip + c]
+        lea     r8,  c[rip]
         call    bsearch
 
         test    rax, rax
