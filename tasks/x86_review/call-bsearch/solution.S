@@ -8,15 +8,17 @@ bsearch40:
         mov     rbp, rsp
         push    rbx
         push    r12
+        sub     rsp, 16
 
         mov     rbx, rdi
         mov     r12, rsi
+        mov     dword ptr [rsp], 40
 
-        lea     rdi, k0[rip]
+        lea     rdi, [rsp]
         mov     rsi, rbx
         mov     rdx, r12
         mov     ecx, 4
-        lea     r8,  c[rip]
+        lea     r8,  [rip + c]
         call    bsearch
 
         test    rax, rax
@@ -27,6 +29,7 @@ bsearch40:
 .nf:
         mov     eax, -1
 .e:
+        add     rsp, 16
         pop     r12
         pop     rbx
         leave
@@ -73,7 +76,3 @@ c:
 .z:
         xor     eax, eax
         ret
-
-        .section .rodata
-k0:
-        .long   40
