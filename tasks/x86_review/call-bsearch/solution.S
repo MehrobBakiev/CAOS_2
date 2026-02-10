@@ -1,8 +1,6 @@
         .intel_syntax noprefix
         .text
         .global bsearch40
-        .global wrap
-wrap:
 bsearch40:
         push    rbp
         mov     rbp, rsp
