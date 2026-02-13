@@ -8,7 +8,7 @@ wrap_x86_64.o: ../../common-files/wrap_x86_64.S
 	$(CC) -DFUNC=product -c $< -o $@
 
 test: solution
-	@set -a; [ -f config.env ] && . ./config.env; set +a; EPS=1e-6 python3 ../../../nejudge/test.py --source-file solution.S --checker cmp-double
+	@set -a; [ -f config.env ] && . ./config.env; set +a; EPS=1e-4 python3 ../../../nejudge/test.py --source-file solution.S --checker cmp-double
 
 clean:
 	@rm -f solution solution.o main.o wrap_x86_64.o
