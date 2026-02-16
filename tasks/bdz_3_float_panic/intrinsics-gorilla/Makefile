@@ -1,6 +1,6 @@
 .PHONY: test clean
 
-CFLAGS+=-O3 -march=native -Wall -Werror
+CFLAGS+=-O3 -mavx2 -Wall -Werror
 
 solution: solution.o main.o
 
