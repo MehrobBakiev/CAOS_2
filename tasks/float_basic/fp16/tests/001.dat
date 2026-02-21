@@ -1,0 +1,27 @@
+cast 1
+add
+cast 2
+add
+cast 3
+add
+mul2
+div2
+div2
+div2
+div2
+neg
+neg
+neg
+cast 3
+add
+cast 4
+cmp
+cast 100
+neg
+cmp
+cast 0
+cast 0
+cmp
+cast 0
+neg
+cmp

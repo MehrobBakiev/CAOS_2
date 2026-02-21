@@ -353,14 +353,19 @@ def res_checker(res: bytes, ans: Path, checker: str):
     elif checker == 'cmp-double':
         def parse_double(data: bytes) -> float:
             res = data.decode().strip()
-            if res.startswith('0x'):
+            if res.startswith('0x') or res.startswith('-0x'):
                 return float.fromhex(res)
             return float(res)
         eps = float(os.environ.get('EPS', 0))
-        res_f = parse_double(res)
-        ans_f = parse_double(to_cmp)
-        if abs(res_f - ans_f) > eps:
-            raise RuntimeError(f'{res} != {ans_f} for EPS={eps}')
+        res_l = res.strip().split(b'\n')
+        ans_l = to_cmp.strip().split(b'\n')
+        if len(res_l) != len(ans_l):
+            raise RuntimeError(f'Expected {len(res_l)} doubles, found {len(ans_l)}')
+        for res_s, ans_s in zip(res_l, ans_l):
+            res_f = parse_double(res_s)
+            ans_f = parse_double(ans_s)
+            if abs(res_f - ans_f) > eps:
+                raise RuntimeError(f'{res_f} != {ans_f} for EPS={eps}')
     elif checker == 'ignore-spaces':
         res_s = res.decode().split()
         cmp_s = to_cmp.decode().split()
@@ -377,6 +382,7 @@ def run_solution(input_file: Path, correct_file: Path, inf_file: Path, cmd: str,
                  interactor: tp.Optional[str], initializer: tp.Optional[str], user: tp.Optional[str],
                  meta: tp.Dict[str, tp.Any], is_pipeline: bool, dirent: Path, static_copy: bool, input_filename: str,
                  checker: str, may_fail_local: list[str], skip_tests: bool, run_initializer_till_end: bool) -> bytes:
+    test = input_file
     input_file = input_file.absolute()
     correct_file = correct_file.absolute()
     inf_file = inf_file.absolute()
@@ -425,42 +431,51 @@ def run_solution(input_file: Path, correct_file: Path, inf_file: Path, cmd: str,
     with Initializer(initializer, input_file, correct_file, inf_file, env, run_path, run_till_end=run_initializer_till_end):
         if interactor:
             p = subprocess.Popen(full_cmd, **popen_args)
-            pid = p.pid
-            if user:
+            try:
+                pid = p.pid
+                if user:
+                    try:
+                        pid = get_child_pid(pid)
+                    except Exception:
+                        print("Failed to start solution", p.returncode)
+                        raise
+                int_cmd = [relative_path(run_path, interactor), str(input_file),
+                           'output', str(correct_file),
+                           str(pid), str(inf_file) if inf_file.is_file() else '']
+                print(shlex.join(int_cmd), flush=True)
+                interactor_env = env.copy()
+                interactor_env.update(meta.get('interactor_env', {}))
+                i = subprocess.Popen(int_cmd, stdin=p.stdout.fileno(),
+                                     stdout=p.stderr.fileno() if meta.get('check_stderr', False) else p.stdin.fileno(),
+                                     shell=False, env=interactor_env)
                 try:
-                    pid = get_child_pid(pid)
-                except Exception:
-                    print("Failed to start solution", p.returncode)
-                    raise
-            int_cmd = [relative_path(run_path, interactor), str(input_file),
-                       'output', str(correct_file),
-                       str(pid), str(inf_file) if inf_file.is_file() else '']
-            print(shlex.join(int_cmd), flush=True)
-            interactor_env = env.copy()
-            interactor_env.update(meta.get('interactor_env', {}))
-            i = subprocess.Popen(int_cmd, stdin=p.stdout.fileno(),
-                                 stdout=p.stderr.fileno() if meta.get('check_stderr', False) else p.stdin.fileno(),
-                                 shell=False, env=interactor_env)
-            p.stdout.close()
-            p.stdin.close()
-            p.wait()
-            i.wait()
-            if i.returncode != 0:
-                if str(test) not in may_fail_local:
-                    if os.path.isfile('output'):
-                        with open('output', 'rb') as f:
-                            print(f.read().decode(errors='replace'))
-                        print()
-                    raise RuntimeError(f'Interactor failed with code {i.returncode} on test {input_file}')
-            with open('output', 'rb') as f:
-                res = f.read()
+                    p.stdout.close()
+                    p.stdin.close()
+                    p.wait()
+                    i.wait()
+                    if i.returncode != 0:
+                        if str(test) not in may_fail_local:
+                            if os.path.isfile('output'):
+                                with open('output', 'rb') as f:
+                                    print(f.read().decode(errors='replace'))
+                                print()
+                            raise RuntimeError(f'Interactor failed with code {i.returncode} on test {input_file}')
+                    with open('output', 'rb') as f:
+                        res = f.read()
+                finally:
+                    i.terminate()
+            finally:
+                p.terminate()
         else:
             with open(input_file) as fin:
                 popen_args['stdin'] = fin
                 p = subprocess.Popen(full_cmd, **popen_args)
-                res, err = p.communicate()
-                if meta.get('check_stderr', False):
-                    res = err
+                try:
+                    res, err = p.communicate()
+                    if meta.get('check_stderr', False):
+                        res = err
+                finally:
+                    p.terminate()
         if not check_exit_code(p.returncode, meta.get('exit_code', '0')):
             if str(test) not in may_fail_local:
                 print(res)
@@ -587,55 +602,60 @@ def parse_inf_file(f):
     return res
 
 
-parser = argparse.ArgumentParser()
-parser.add_argument('--prepare-answers', action='store_true')
-parser.add_argument('--output-file', required=False)
-parser.add_argument('--source-file', default='solution.*')
-parser.add_argument('--run-cmd', default='./solution')
-parser.add_argument('--checker', default='cmp')
-parser.add_argument('--interactor', required=False)
-parser.add_argument('--initializer', required=False)
-parser.add_argument('--initializer-run-till-end', action='store_true')
-parser.add_argument('--may-fail-local', nargs='+', default=[])
-parser.add_argument('--user', required=False)
-parser.add_argument('--input-filename', default='input.txt')
-parser.add_argument('--static-copy', action='store_true')
-args = parser.parse_args()
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--prepare-answers', action='store_true')
+    parser.add_argument('--output-file', required=False)
+    parser.add_argument('--source-file', default='solution.*')
+    parser.add_argument('--run-cmd', default='./solution')
+    parser.add_argument('--checker', default='cmp')
+    parser.add_argument('--interactor', required=False)
+    parser.add_argument('--initializer', required=False)
+    parser.add_argument('--initializer-run-till-end', action='store_true')
+    parser.add_argument('--may-fail-local', nargs='+', default=[])
+    parser.add_argument('--user', required=False)
+    parser.add_argument('--input-filename', default='input.txt')
+    parser.add_argument('--static-copy', action='store_true')
+    args = parser.parse_args()
 
-is_pipeline = bool(os.environ.get('GITLAB_CI', None))
-retests_amount = int(os.environ.get('EJ_RETESTS_AMOUNT', 1))
+    is_pipeline = bool(os.environ.get('GITLAB_CI', None))
+    retests_amount = int(os.environ.get('EJ_RETESTS_AMOUNT', 1))
 
-if is_pipeline:
-    args.may_fail_local = []
-else:
-    args.user = None
+    if is_pipeline:
+        args.may_fail_local = []
+    else:
+        args.user = None
 
-check_style(args.source_file, is_pipeline)
+    check_style(args.source_file, is_pipeline)
 
-for cnt in range(retests_amount):
-    print(f"Trying tests #{cnt}")
-    for test in sorted(Path('tests').glob('*.dat')):
-        inf = Path(str(test).removesuffix('.dat') + '.inf')
-        ans = Path(str(test).removesuffix('.dat') + '.ans')
-        dirent = Path(str(test).removesuffix('.dat') + '.dir')
-        static = Path('static')
-        if static.is_dir():
-            if dirent.is_dir():
-                raise RuntimeError("Unsupported")
-            dirent = static
+    for cnt in range(retests_amount):
+        print(f"Trying tests #{cnt}")
+        for test in sorted(Path('tests').glob('*.dat')):
+            inf = Path(str(test).removesuffix('.dat') + '.inf')
+            ans = Path(str(test).removesuffix('.dat') + '.ans')
+            dirent = Path(str(test).removesuffix('.dat') + '.dir')
+            static = Path('static')
+            if static.is_dir():
+                if dirent.is_dir():
+                    raise RuntimeError("Unsupported")
+                dirent = static
 
-        meta = {}
-        if inf.is_file():
-            with open(inf) as f:
-                meta = parse_inf_file(f)
-        if not ans.is_file() and not args.prepare_answers:
-            raise RuntimeError("No answer for test " + test.name)
-        res = run_solution(test, ans, inf, args.run_cmd, meta.get('params', ''), args.output_file, meta.get('environ'),
-                           args.interactor, args.initializer, args.user, meta, is_pipeline, dirent, args.static_copy,
-                           args.input_filename, args.checker, args.may_fail_local, skip_tests=args.prepare_answers,
-                           run_initializer_till_end=args.initializer_run_till_end)
-        if args.prepare_answers:
-            with open(ans, 'wb') as fout:
-                fout.write(res)
+            meta = {}
+            if inf.is_file():
+                with open(inf) as f:
+                    meta = parse_inf_file(f)
+            if not ans.is_file() and not args.prepare_answers:
+                raise RuntimeError("No answer for test " + test.name)
+            res = run_solution(test, ans, inf, args.run_cmd, meta.get('params', ''), args.output_file, meta.get('environ'),
+                               args.interactor, args.initializer, args.user, meta, is_pipeline, dirent, args.static_copy,
+                               args.input_filename, args.checker, args.may_fail_local, skip_tests=args.prepare_answers,
+                               run_initializer_till_end=args.initializer_run_till_end)
+            if args.prepare_answers:
+                with open(ans, 'wb') as fout:
+                    fout.write(res)
 
-print("All tests passed")
+    print("All tests passed")
+
+
+if __name__ == '__main__':
+    main()
