@@ -199,18 +199,18 @@ uint16_t fp16_add(uint16_t x, uint16_t y) {
     if (r || st || l) { t++; }
   }
 
-  if (er == -14) {
-    if (!t) { return 0; }
-    if (t == 0x400u) { return (uint16_t)((sz << 15) | (1u << 10)); }
-    return (uint16_t)((sz << 15) | (t & 0x03ffu));
-  }
-
   if (t == 0x800u) {
     t >>= 1;
     er++;
   }
 
   if (er > 15) { return (uint16_t)((sz << 15) | 0x7c00u); }
+
+  if (er == -14) {
+    if (!t) { return 0; }
+    if (t >= 0x400u) { return (uint16_t)((sz << 15) | (1u << 10) | ((t - 0x400u) & 0x03ffu)); }
+    return (uint16_t)((sz << 15) | (t & 0x03ffu));
+  }
 
   return (uint16_t)((sz << 15) | ((uint16_t)(er + 15) << 10) | (t & 0x03ffu));
 }
