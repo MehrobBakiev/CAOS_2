@@ -7,7 +7,7 @@ solution: solution.o
 solution.o: solution.c
 
 test: solution solution.c
-	EJUDGE_REAL_TIME_LIMIT_MS=0.250 python3 ../../../nejudge/test.py --checker ignore-spaces
+	EJUDGE_REAL_TIME_LIMIT_MS=0.200 python3 ../../../nejudge/test.py --checker ignore-spaces
 	python3 checker.py solution.c
 
 clean:

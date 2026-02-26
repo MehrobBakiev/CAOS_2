@@ -14,9 +14,9 @@ void mul(int *A, int *B, int *res) {
 }
 
 int main() {
-    int * A = calloc(N * N, sizeof(*A));
-    int * B = calloc(N, sizeof(*A));
-    int * C = calloc(N, sizeof(*A));
+    int *A = calloc(N * N, sizeof(*A));
+    int *B = calloc(N, sizeof(*A));
+    int *C = calloc(N, sizeof(*A));
 
     srand(42);
 
