@@ -331,7 +331,7 @@ def fix_command_path(cmd: list[str], run_path: Path, extra_params: list[str]) ->
     return full_cmd
 
 
-def res_checker(res: bytes, ans: Path, checker: str):
+def res_checker(test: str, res: bytes, ans: Path, checker: str):
     with open(ans, 'rb') as expected:
         to_cmp = expected.read()
     if checker == 'cmp':
@@ -505,7 +505,7 @@ def run_solution(input_file: Path, correct_file: Path, inf_file: Path, cmd: str,
                     with open(output_file, 'rb') as f:
                         res = f.read()
                 try:
-                    res_checker(res, correct_file, checker)
+                    res_checker(test, res, correct_file, checker)
                 except:
                     if str(test) in may_fail_local:
                         print(f"Test {test} skipped")
