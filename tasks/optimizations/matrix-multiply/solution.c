@@ -1,29 +1,27 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#define N 1024
-
 void mul(int *A, int *B, int *res) {
-    for (int i = 0; i != N; ++i) {
+    for (int i = 0; i != 1025; ++i) {
         int s = 0;
-        for (int j = 0; j != N; ++j) {
-            s += A[j] * B[j * N + i];
+        for (int j = 0; j != 1025; ++j) {
+            s += A[j] * B[j * 1025 + i];
         }
         res[i] = s;
     }
 }
 
 int main() {
-    int *A = calloc(N * N, sizeof(*A));
-    int *B = calloc(N, sizeof(*A));
-    int *C = calloc(N, sizeof(*A));
+    int *A = calloc(1025 * 1025, sizeof(*A));
+    int *B = calloc(1025, sizeof(*A));
+    int *C = calloc(1025, sizeof(*A));
 
     srand(42);
 
     for (int i = 0; i != 1024; ++i) {
         B[i] = rand();
         for (int j = 0; j != 1024; ++j) {
-            A[i * N + j] = rand();
+            A[i * 1025 + j] = rand();
         }
     }
 
