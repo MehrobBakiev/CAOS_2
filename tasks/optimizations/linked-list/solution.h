@@ -23,8 +23,9 @@ public:
     }
 
     void push_front(int value) {
-        Node* node = Node{head_, value};
-        head_ = node;
+        a[p] = Node{head_, value};
+        head_ = a + p;
+        ++p;
     }
 
     const Node * head() const {
