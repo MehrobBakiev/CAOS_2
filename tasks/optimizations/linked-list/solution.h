@@ -10,20 +10,20 @@ struct Node {
 class LinkedList {
 private:
     Node* head_ = nullptr;
+    Node* a = nullptr;
+    size_t p = 0;
 
 public:
-    LinkedList(size_t max_size) {};
+    LinkedList(size_t max_size) {
+        a = new Node[max_size];
+    };
 
     ~LinkedList() {
-        while (head_) {
-            Node* node = head_;
-            head_ = head_->next;
-            delete node;
-        }
+        delete[] a;
     }
 
     void push_front(int value) {
-        Node* node = new Node{head_, value};
+        Node* node = Node{head_, value};
         head_ = node;
     }
 
