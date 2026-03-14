@@ -1,14 +1,6 @@
-.PHONY: test clean
+NEJUDGE_FLAGS = --checker ignore-spaces
 
-CFLAGS+=-O2 -Wall -Werror
+include ../../../nejudge/Makefile.config
 
-solution: solution.o
-
-solution.o: solution.c
-
-test: solution solution.c
-	EJUDGE_REAL_TIME_LIMIT_MS=0.200 python3 ../../../nejudge/test.py --checker ignore-spaces
+_posttest:
 	python3 checker.py solution.c
-
-clean:
-	@rm -f solution solution.o
