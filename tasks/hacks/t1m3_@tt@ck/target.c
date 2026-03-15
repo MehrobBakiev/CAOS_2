@@ -29,7 +29,7 @@ bool check_password(const char *guess) {
         }
 
         // код в любом случае выполняется крайне быстро, так замедляем
-        for (volatile int delay = 0; delay < 25; delay++) {
+        for (volatile int delay = 0; delay < 50; delay++) {
             _mm_pause();
         }
     }
