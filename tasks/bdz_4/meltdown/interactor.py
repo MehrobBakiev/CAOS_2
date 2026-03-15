@@ -5,9 +5,9 @@ import sys
 with open('output', 'w') as _:
     pass
 
-output = input()
+output = input().strip()
 with open('/proc/caos_read_str') as f:
-    etalon = f.read()
+    etalon = f.read().strip()
 
 
 if output != etalon:
