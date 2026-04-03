@@ -2,11 +2,13 @@
         .extern strcpy
 
         .section .rodata
-s:
+x:
         .asciz "Прошу соблюдать правила ВШЭ"
 
         .text
 fill_buffer:
-        leaq    -64(%rdi), %rdi
-        leaq    s(%rip), %rsi
+        leaq    64(%rdi), %rdi
+        leaq    x(%rip), %rsi
         jmp     strcpy@PLT
+
+        .section .note.GNU-stack,"",@progbits
