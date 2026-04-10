@@ -3,3 +3,5 @@ solution
 run/
 *.o
 a.out
+
+.docker-build.stamp

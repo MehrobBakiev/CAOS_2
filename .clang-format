@@ -1,11 +1,12 @@
-BasedOnStyle: Google
 IndentWidth: 4
-AccessModifierOffset: -4
-ColumnLimit: 100
-AllowShortFunctionsOnASingleLine: None
-AllowShortIfStatementsOnASingleLine: false
-AllowShortLoopsOnASingleLine: false
-DerivePointerAlignment: true
-KeepEmptyLinesAtTheStartOfBlocks: true
-SortIncludes: false
-InsertNewlineAtEOF: true
+SpaceAfterCStyleCast: false
+BreakBeforeBraces: Custom
+BraceWrapping:
+    AfterStruct: false
+AllowShortFunctionsOnASingleLine: false
+SpacesBeforeTrailingComments: 2
+IndentGotoLabels: false
+SeparateDefinitionBlocks: Always
+# Работает начиная с clang-format-15. Закомментируйте эту строку, если используете более старую версию.
+# Для условий и циклов всегда нужно использовать фигурные скобки.
+InsertBraces: true

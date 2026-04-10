@@ -1,3 +1,3 @@
 SOLUTION_SRC = main.c solution.S functions.S
 
-include ../../Makefile.config
+include ../../../nejudge/Makefile.config
