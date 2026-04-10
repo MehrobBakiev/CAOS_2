@@ -6,4 +6,4 @@ text = '''
 Подари мне, пожалуйста, машинку
 '''.strip()
 
-print(base64.b64encode(text).decode())
+print(base64.b64encode(text.encode('utf-8')).decode('ascii'))
