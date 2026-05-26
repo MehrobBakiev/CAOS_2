@@ -235,7 +235,7 @@ def check_style(source_file_wildcard: str, skip_clang_format: bool):
                 value, reason = split_reason(value)
                 pre_descr = f' {key[len('EJ_BAN_BY_REGEX_REQ_'):].lower()}' if not reason else ''
                 post_descr = f'\nReason: {reason}' if reason else ''
-                print(f"Did not find required sequence {pre_descr} {repr(regex_filter.pattern)} {post_descr}\n")
+                print(f"Did not find required sequence {pre_descr} {repr(value)} {post_descr}\n")
                 raise RuntimeError(f"Regex check failed in files {source_file_wildcard}")
 
 
@@ -320,6 +320,7 @@ def create_run_dir(original: Path, static_copy: bool, dst: Path = Path('run')) -
             shutil.copytree(original, dst)
     else:
         dst.mkdir()
+    dst.chmod(0o777)
     return dst.absolute()
 
 
@@ -406,6 +407,7 @@ def run_solution(input_file: Path, correct_file: Path, inf_file: Path, cmd: str,
     input_file = input_file.absolute()
     correct_file = correct_file.absolute()
     inf_file = inf_file.absolute()
+    res = None
 
     run_path = create_run_dir(dirent, static_copy)
     params = params.replace(input_filename, relative_path(run_path, input_file))
@@ -437,12 +439,24 @@ def run_solution(input_file: Path, correct_file: Path, inf_file: Path, cmd: str,
         'env': env,
     }
     if is_pipeline:
+        def parse_num(s: str | int) -> int:
+            if isinstance(s, int):
+                return s
+            if s.endswith('K'):
+                return int(s[:-1]) * 1024
+            if s.endswith('M'):
+                return int(s[:-1]) * 1024 * 1024
+            if s.endswith('G'):
+                return int(s[:-1]) * 1024 * 1024 * 1024
+            return int(s)
         limit_names = {
             'max_process_count': resource.RLIMIT_NPROC,
             'max_open_file_count': resource.RLIMIT_NOFILE,
+            'max_vm_size': resource.RLIMIT_AS,
+            'max_rss_size': resource.RLIMIT_RSS,
         }
         limits: dict[int, int] = {
-            rlimit: int(meta[name])
+            rlimit: parse_num(meta[name])
             for name, rlimit in limit_names.items()
             if meta.get(name, None) is not None
         }
@@ -451,7 +465,8 @@ def run_solution(input_file: Path, correct_file: Path, inf_file: Path, cmd: str,
                 for rlimit, limit in limits.items():
                     old = resource.getrlimit(rlimit)
                     resource.setrlimit(rlimit, (limit, limit))
-                    print(f'Changed rlimit {rlimit} from {old} to {resource.getrlimit(rlimit)}', file=sys.stderr)
+                    if rlimit != resource.RLIMIT_NPROC or limit != 50:
+                        print(f'Changed rlimit {rlimit} from {old} to {resource.getrlimit(rlimit)}', file=sys.stderr)
 
                 if user:
                     import pwd
@@ -459,6 +474,7 @@ def run_solution(input_file: Path, correct_file: Path, inf_file: Path, cmd: str,
                     os.setgroups([])
                     os.setgid(pw.pw_gid)
                     os.setuid(pw.pw_uid)
+                    os.umask(0o000)
 
             popen_args['preexec_fn'] = preexec_fn
     if meta.get('check_stderr', False):
@@ -591,7 +607,10 @@ def parse_inf_file(f):
     def parse_param(key: str, val: tp.Any):
         if key in flags:
             if not isinstance(val, bool):
-                raise RuntimeError(f'Unsupported env {key}="{val}"')
+                try:
+                    val = bool(int(val))
+                except Exception as e:
+                    raise RuntimeError(f'Unsupported flag {key}="{val}"') from e
             res[key] = val
         elif key == 'params':
             if key in res:
@@ -614,10 +633,8 @@ def parse_inf_file(f):
             if key in res:
                 raise RuntimeError("Duplicated params")
             res[key] = val
-        elif key == 'max_process_count' or key == 'max_open_file_count':
+        elif key == 'max_process_count' or key == 'max_open_file_count' or key == 'max_vm_size' or key == 'max_rss_size':
             res[key] = val
-        elif key == 'max_vm_size' or key == 'max_rss_size':
-            pass  # ignore
         else:
             raise RuntimeError(f"Unknown inf param {key} = {val}")
 
@@ -674,6 +691,9 @@ def main():
         args.user = None
 
     check_style(args.source_file, not (args.force_check_style or not is_pipeline))
+
+    if not any(Path('tests').glob('*.dat')):
+        raise RuntimeError('No tests found')
 
     for cnt in range(retests_amount):
         print(f"Trying tests #{cnt}")

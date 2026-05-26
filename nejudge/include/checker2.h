@@ -134,3 +134,8 @@ int checker_stoi(const char * str, int base, int *val) {
     *val = strtol(str, &end, base);
     return *end == '\0';
 }
+
+void checker_OK(void) {
+    fprintf(stderr, "OK\n");
+    exit(0);
+}
