@@ -397,6 +397,26 @@ def res_checker(test: str, res: bytes, ans: Path, checker: str):
         raise RuntimeError("Unknown checker " + checker)
 
 
+def kill_solution_process(p: subprocess.Popen):
+    if p.poll() is None:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    try:
+        p.wait(timeout=1)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def terminate_process(p: subprocess.Popen):
+    if p.poll() is None:
+        try:
+            p.terminate()
+        except ProcessLookupError:
+            pass
+
+
 def run_solution(input_file: Path, correct_file: Path, inf_file: Path, cmd: str, params: str,
                  output_file: tp.Optional[str], env_add: tp.Optional[tp.Dict[str, str]],
                  interactor: tp.Optional[str], initializer: tp.Optional[str], user: tp.Optional[str],
@@ -427,7 +447,11 @@ def run_solution(input_file: Path, correct_file: Path, inf_file: Path, cmd: str,
             env.update((key, val.replace('${problem.problem_dir}', os.getcwd())) for key, val in env_add.items())
         else:
             env.update(env_add)
-    before_children_user = os.times().children_user
+    real_time_limit = meta.get('real_time_limit', float(os.environ.get('EJUDGE_REAL_TIME_LIMIT_MS', 1000.)) / 1000)
+    time_limit = meta.get('time_limit', float(os.environ.get('EJUDGE_TIME_LIMIT_MS', 1000.)) / 1000)
+    timeout = real_time_limit if is_pipeline else None
+    before_real_time = time.time()
+    before_cpu_times = os.times()
     if interactor:
         interactor = Path(interactor).absolute()
     if checker.startswith('./'):
@@ -497,8 +521,20 @@ def run_solution(input_file: Path, correct_file: Path, inf_file: Path, cmd: str,
                 try:
                     p.stdout.close()
                     p.stdin.close()
-                    p.wait()
-                    i.wait()
+                    try:
+                        p.wait(timeout=timeout)
+                        remaining_timeout = None
+                        if timeout is not None:
+                            remaining_timeout = max(0, real_time_limit - (time.time() - before_real_time))
+                        i.wait(timeout=remaining_timeout)
+                    except subprocess.TimeoutExpired:
+                        kill_solution_process(p)
+                        terminate_process(i)
+                        try:
+                            i.wait(timeout=1)
+                        except subprocess.TimeoutExpired:
+                            pass
+                        raise RuntimeError(f'Real time limit exceed: {time.time() - before_real_time} > {real_time_limit} secs')
                     if i.returncode != 0:
                         if str(test) not in may_fail_local:
                             if os.path.isfile('output'):
@@ -509,19 +545,24 @@ def run_solution(input_file: Path, correct_file: Path, inf_file: Path, cmd: str,
                     with open('output', 'rb') as f:
                         res = f.read()
                 finally:
-                    i.terminate()
+                    terminate_process(i)
             finally:
-                p.terminate()
+                terminate_process(p)
         else:
             with open(input_file) as fin:
                 popen_args['stdin'] = fin
                 p = subprocess.Popen(full_cmd, **popen_args)
                 try:
-                    res, err = p.communicate()
+                    try:
+                        res, err = p.communicate(timeout=timeout)
+                    except subprocess.TimeoutExpired:
+                        kill_solution_process(p)
+                        res, err = p.communicate()
+                        raise RuntimeError(f'Real time limit exceed: {time.time() - before_real_time} > {real_time_limit} secs')
                     if meta.get('check_stderr', False):
                         res = err
                 finally:
-                    p.terminate()
+                    terminate_process(p)
         if not check_exit_code(p.returncode, meta.get('exit_code', '0')):
             if str(test) not in may_fail_local:
                 print(res)
@@ -568,19 +609,25 @@ def run_solution(input_file: Path, correct_file: Path, inf_file: Path, cmd: str,
         if output_file:
             os.remove(output_file)
 
-    after_children_user = os.times().children_user
-    real_time_limit = meta.get('time_limit', float(os.environ.get('EJUDGE_REAL_TIME_LIMIT_MS', 1.)))
-    if after_children_user - before_children_user > real_time_limit:
+    after_real_time = time.time()
+    after_cpu_times = os.times()
+    real_time = after_real_time - before_real_time
+    if real_time > real_time_limit:
         if is_pipeline:
-            raise RuntimeError(f'Time limit exceed: {after_children_user - before_children_user} > {real_time_limit} secs')
+            raise RuntimeError(f'Real time limit exceed: {real_time} > {real_time_limit} secs')
         else:
-            print('ERROR:', f'Time limit exceed: {after_children_user - before_children_user} > {real_time_limit} secs')
+            print('ERROR:', f'Real time limit exceed: {real_time} > {real_time_limit} secs')
+    cpu_time = after_cpu_times.children_user - before_cpu_times.children_user
+    if cpu_time > time_limit:
+        if is_pipeline:
+            raise RuntimeError(f'Time limit exceed: {cpu_time} > {time_limit} secs')
+        else:
+            print('ERROR:', f'Time limit exceed: {cpu_time} > {time_limit} secs')
     return res
 
 
 def parse_inf_file(f):
     res = {
-        'time_limit': float(os.environ.get('EJUDGE_REAL_TIME_LIMIT_MS', 1.)),
         'max_process_count': 50,
     }  # type: dict[str, tp.Any]
 
@@ -627,8 +674,10 @@ def parse_inf_file(f):
             parse_env(val, res[key])
         elif key == 'comment':
             pass
-        elif key == 'time_limit_ms' or key == 'real_time_limit_ms':
+        elif key == 'time_limit_ms':
             res['time_limit'] = int(val) / 1000
+        elif key == 'real_time_limit_ms':
+            res['real_time_limit'] = int(val) / 1000
         elif key == 'exit_code':
             if key in res:
                 raise RuntimeError("Duplicated params")
