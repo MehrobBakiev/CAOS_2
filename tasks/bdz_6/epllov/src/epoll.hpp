@@ -1,29 +1,29 @@
 #include <sys/epoll.h>
-#include <unistd.h>
 #include <sys/socket.h>
+#include <unistd.h>
 
 #include "scheduler.hpp"
 
 struct ReadData {
     int fd;
-    char * data;
+    char *data;
     size_t size;
 };
 
 struct WriteData {
     int fd;
-    const char * data;
+    const char *data;
     size_t size;
 };
 
 struct AcceptData {
     int fd;
-    sockaddr * addr;
-    socklen_t * addrlen;
+    sockaddr *addr;
+    socklen_t *addrlen;
 };
 
 class EpollScheduler : public FiberScheduler {
-private:
+  private:
     struct Node;
 
     using Callback = void (EpollScheduler::*)(Node node);
@@ -40,7 +40,7 @@ private:
         std::optional<Node> out;
     };
 
-public:
+  public:
     /// Start scheduler event loop
     friend void scheduler_run(EpollScheduler &sched);
 
@@ -73,7 +73,7 @@ public:
 
     void run() override;
 
-private:
+  private:
     std::unordered_map<int, Events> wait_list;
     int epoll_fd;
 };

@@ -1,13 +1,3 @@
-build: CMakeLists.txt
-	mkdir -p build
-	cd build && cmake .. -DCMAKE_BUILD_TYPE=RelWithDebugIngo
+NEJUDGE_FLAGS += --run-cmd "./build/tests" --source-file src/async.cpp src/epoll.cpp src/fibers.cpp src/epoll.hpp
 
-build/tests: build src/*.cpp src/*.hpp
-	cd build && make tests -j `nproc`
-
-test: build/tests
-	build/tests > output.txt || true
-	python3 checker.py output.txt
-
-clean:
-	rm -rf build
+include ../../../nejudge/Makefile.config

@@ -8,6 +8,8 @@
 #include <sstream>
 #include <cstring>
 #include <random>
+#include <map>
+#include <string>
 
 void test_simple() {
     std::cout << __FUNCTION__ << std::endl;
@@ -623,14 +625,27 @@ void test_supertest() {
 }
 
 int main() {
-    test_simple();
-    test_multiple();
-    test_recursive();
-    test_yield_one();
-    test_yield_many();
-    test_simple_server_client();
-    test_server_many_clients();
-    test_server_many_clients2();
-    test_exceptionaltest();
-    test_supertest();
+    std::map<std::string, void (*)()> tests = {
+            {"test_simple", test_simple},
+            {"test_multiple", test_multiple},
+            {"test_recursive", test_recursive},
+            {"test_yield_one", test_yield_one},
+            {"test_yield_many", test_yield_many},
+            {"test_simple_server_client", test_simple_server_client},
+            {"test_server_many_clients", test_server_many_clients},
+            {"test_server_many_clients2", test_server_many_clients2},
+            {"test_exceptionaltest", test_exceptionaltest},
+            {"test_supertest", test_supertest},
+    };
+
+    std::string name;
+    std::getline(std::cin, name);
+
+    auto it = tests.find(name);
+    if (it == tests.end()) {
+        std::cerr << "Unknown test: " << name << std::endl;
+        return 2;
+    }
+    it->second();
+    return 0;
 }

@@ -717,7 +717,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--prepare-answers', action='store_true')
     parser.add_argument('--output-file', required=False)
-    parser.add_argument('--source-file', default='solution.*')
+    parser.add_argument('--source-file', nargs='+', default=['solution.*'])
     parser.add_argument('--run-cmd', default='./solution')
     parser.add_argument('--checker', default='cmp')
     parser.add_argument('--interactor', required=False)
@@ -743,7 +743,8 @@ def main():
     else:
         args.user = None
 
-    check_style(args.source_file, not (args.force_check_style or not is_pipeline))
+    for source_file in args.source_file:
+        check_style(source_file, not (args.force_check_style or not is_pipeline))
 
     all_tests = sorted(Path('tests').glob('*.dat'))
     if not all_tests:
