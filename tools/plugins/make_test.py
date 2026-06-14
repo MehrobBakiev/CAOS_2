@@ -31,6 +31,11 @@ class MakeTestPlugin(PluginABC):
         task_dir = Path(args.task_dir)
         working_dir = Path(args.working_dir) if args.working_dir else task_dir
 
+        print_info(f"[make_test DEBUG] plugin file: {__file__}", color="pink")
+        print_info(f"[make_test DEBUG] partial_score arg = {args.partial_score!r}", color="pink")
+        print_info(f"[make_test DEBUG] task_dir={task_dir} working_dir={working_dir}", color="pink")
+        print_info(f"[make_test DEBUG] test_cmd={args.test_cmd}", color="pink")
+
         if not task_dir.exists():
             raise PluginExecutionFailed(f"Task directory does not exist: {task_dir}")
 
@@ -45,6 +50,11 @@ class MakeTestPlugin(PluginABC):
             os.close(fd)
             env["EJ_PARTIAL_SCORE"] = "1"
             env["EJ_SCORE_FILE"] = score_path
+            print_info(
+                f"[make_test DEBUG] partial scoring ON: EJ_SCORE_FILE={score_path}", color="pink"
+            )
+        else:
+            print_info("[make_test DEBUG] partial scoring OFF (binary 0/1)", color="pink")
         if args.build_cmd:
             print_info(f"Building: {' '.join(args.build_cmd)}", color="orange")
             try:
@@ -80,6 +90,10 @@ class MakeTestPlugin(PluginABC):
             if result.stdout:
                 print_info(result.stdout)
 
+            print_info(
+                f"[make_test DEBUG] test_cmd returncode={result.returncode}", color="pink"
+            )
+
             if result.returncode != 0:
                 if result.stderr:
                     print_info(result.stderr, color="red")
@@ -109,9 +123,17 @@ class MakeTestPlugin(PluginABC):
     def _read_partial_score(score_path: str | None) -> PluginOutput:
         if not score_path:
             raise PluginExecutionFailed("Partial scoring enabled but no score file path")
+        import os
+        print_info(
+            f"[make_test DEBUG] reading score file {score_path} "
+            f"(exists={os.path.exists(score_path)})",
+            color="pink",
+        )
         try:
             with open(score_path, "r") as f:
-                data = json.load(f)
+                raw = f.read()
+            print_info(f"[make_test DEBUG] score file content: {raw!r}", color="pink")
+            data = json.loads(raw)
             score = float(data["score"])
             passed = data.get("passed")
             total = data.get("total")
