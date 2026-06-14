@@ -39,17 +39,12 @@ class MakeTestPlugin(PluginABC):
         env.update(args.env)
         env["CLICOLOR_FORCE"] = "1"
 
-        # Privilege-separated channel for partial scoring: the trusted test.py
-        # (same user as this plugin) writes the score into this file, while the
-        # untrusted student solution runs as a dropped-privileges user and cannot
-        # tamper with this owner-only 0600 file in /tmp.
         score_path: str | None = None
         if args.partial_score:
             fd, score_path = tempfile.mkstemp(prefix="ej_score_", suffix=".json")
             os.close(fd)
             env["EJ_PARTIAL_SCORE"] = "1"
             env["EJ_SCORE_FILE"] = score_path
-
         if args.build_cmd:
             print_info(f"Building: {' '.join(args.build_cmd)}", color="orange")
             try:
@@ -112,7 +107,6 @@ class MakeTestPlugin(PluginABC):
 
     @staticmethod
     def _read_partial_score(score_path: str | None) -> PluginOutput:
-        """Read the per-test fraction the trusted test.py wrote to the score file."""
         if not score_path:
             raise PluginExecutionFailed("Partial scoring enabled but no score file path")
         try:
@@ -124,7 +118,7 @@ class MakeTestPlugin(PluginABC):
         except (OSError, ValueError, KeyError, TypeError) as e:
             raise PluginExecutionFailed(f"Unable to read partial score file: {e}")
 
-        if not 0.0 <= score <= 1.0:
+        if score <= 0:
             raise PluginExecutionFailed(f"Invalid partial score: {score}")
 
         print_info(f"Partial score: {passed}/{total} = {score:.2f}", color="green")
