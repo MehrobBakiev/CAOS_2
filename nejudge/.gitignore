@@ -6,3 +6,5 @@ output.txt
 static
 interactor
 run_interactor
+
+__pycache__

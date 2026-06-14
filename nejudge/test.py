@@ -440,13 +440,14 @@ def run_solution(input_file: Path, correct_file: Path, inf_file: Path, cmd: str,
         run_valgrind = False
     full_cmd = fix_command_path(shlex.split(cmd), run_path, shlex.split(params), run_valgrind)
     print(shlex.join(full_cmd), flush=True)
-    env = os.environ
+    env = os.environ.copy()
     if env_add:
-        env = env.copy()
         if meta.get('enable_subst', False):
             env.update((key, val.replace('${problem.problem_dir}', os.getcwd())) for key, val in env_add.items())
         else:
             env.update(env_add)
+    env.pop('EJ_SCORE_FILE', None)
+    env.pop('EJ_PARTIAL_SCORE', None)
     real_time_limit = meta.get('real_time_limit', float(os.environ.get('EJUDGE_REAL_TIME_LIMIT_MS', 1000.)) / 1000)
     time_limit = meta.get('time_limit', float(os.environ.get('EJUDGE_TIME_LIMIT_MS', 1000.)) / 1000)
     timeout = real_time_limit if is_pipeline else None
@@ -734,6 +735,9 @@ def main():
     retests_amount = int(os.environ.get('EJ_RETESTS_AMOUNT', 1))
     args.force_check_style = os.environ.get('NEJUDGE_FORCE_CHECK_STYLE', None) == "1"
 
+    partial_score = os.environ.get('EJ_PARTIAL_SCORE') == "1" and not args.prepare_answers
+    score_file = os.environ.get('EJ_SCORE_FILE')
+
     if is_pipeline:
         args.may_fail_local = []
     else:
@@ -741,12 +745,15 @@ def main():
 
     check_style(args.source_file, not (args.force_check_style or not is_pipeline))
 
-    if not any(Path('tests').glob('*.dat')):
+    all_tests = sorted(Path('tests').glob('*.dat'))
+    if not all_tests:
         raise RuntimeError('No tests found')
+
+    failed_tests: set[str] = set()
 
     for cnt in range(retests_amount):
         print(f"Trying tests #{cnt}")
-        for test in sorted(Path('tests').glob('*.dat')):
+        for test in all_tests:
             inf = Path(str(test).removesuffix('.dat') + '.inf')
             ans = Path(str(test).removesuffix('.dat') + '.ans')
             dirent = Path(str(test).removesuffix('.dat') + '.dir')
@@ -762,13 +769,30 @@ def main():
                     meta = parse_inf_file(f)
             if not ans.is_file() and not args.prepare_answers:
                 raise RuntimeError("No answer for test " + test.name)
-            res = run_solution(test, ans, inf, args.run_cmd, meta.get('params', ''), args.output_file, meta.get('environ'),
-                               args.interactor, args.initializer, args.user, meta, is_pipeline, dirent, args.static_copy,
-                               args.input_filename, args.checker, args.may_fail_local, skip_tests=args.prepare_answers,
-                               run_initializer_till_end=args.initializer_run_till_end, run_valgrind=args.valgrind)
+            try:
+                res = run_solution(test, ans, inf, args.run_cmd, meta.get('params', ''), args.output_file, meta.get('environ'),
+                                   args.interactor, args.initializer, args.user, meta, is_pipeline, dirent, args.static_copy,
+                                   args.input_filename, args.checker, args.may_fail_local, skip_tests=args.prepare_answers,
+                                   run_initializer_till_end=args.initializer_run_till_end, run_valgrind=args.valgrind)
+            except RuntimeError as e:
+                if not partial_score:
+                    raise
+                print(f"Test {test} failed: {e}")
+                failed_tests.add(str(test))
+                continue
             if args.prepare_answers:
                 with open(ans, 'wb') as fout:
                     fout.write(res)
+
+    if partial_score:
+        total = len(all_tests)
+        passed = total - len(failed_tests)
+        score = passed / total if total else 0.0
+        print(f"Partial scoring: {passed}/{total} tests passed (score {score:.4f})")
+        if score_file:
+            with open(score_file, 'w') as f:
+                json.dump({'passed': passed, 'total': total, 'score': score}, f)
+        return
 
     print("All tests passed")
 
