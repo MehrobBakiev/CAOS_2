@@ -4,4 +4,11 @@ run/
 *.o
 a.out
 
+build
+cmake-build-*/
+output
+fake-output.txt
+
 .docker-build.stamp
+
+__pycache__

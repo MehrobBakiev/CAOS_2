@@ -235,7 +235,7 @@ def check_style(source_file_wildcard: str, skip_clang_format: bool):
                 value, reason = split_reason(value)
                 pre_descr = f' {key[len('EJ_BAN_BY_REGEX_REQ_'):].lower()}' if not reason else ''
                 post_descr = f'\nReason: {reason}' if reason else ''
-                print(f"Did not find required sequence {pre_descr} {repr(regex_filter.pattern)} {post_descr}\n")
+                print(f"Did not find required sequence {pre_descr} {repr(value)} {post_descr}\n")
                 raise RuntimeError(f"Regex check failed in files {source_file_wildcard}")
 
 
@@ -320,6 +320,7 @@ def create_run_dir(original: Path, static_copy: bool, dst: Path = Path('run')) -
             shutil.copytree(original, dst)
     else:
         dst.mkdir()
+    dst.chmod(0o777)
     return dst.absolute()
 
 
@@ -396,6 +397,26 @@ def res_checker(test: str, res: bytes, ans: Path, checker: str):
         raise RuntimeError("Unknown checker " + checker)
 
 
+def kill_solution_process(p: subprocess.Popen):
+    if p.poll() is None:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    try:
+        p.wait(timeout=1)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def terminate_process(p: subprocess.Popen):
+    if p.poll() is None:
+        try:
+            p.terminate()
+        except ProcessLookupError:
+            pass
+
+
 def run_solution(input_file: Path, correct_file: Path, inf_file: Path, cmd: str, params: str,
                  output_file: tp.Optional[str], env_add: tp.Optional[tp.Dict[str, str]],
                  interactor: tp.Optional[str], initializer: tp.Optional[str], user: tp.Optional[str],
@@ -406,6 +427,7 @@ def run_solution(input_file: Path, correct_file: Path, inf_file: Path, cmd: str,
     input_file = input_file.absolute()
     correct_file = correct_file.absolute()
     inf_file = inf_file.absolute()
+    res = None
 
     run_path = create_run_dir(dirent, static_copy)
     params = params.replace(input_filename, relative_path(run_path, input_file))
@@ -418,14 +440,19 @@ def run_solution(input_file: Path, correct_file: Path, inf_file: Path, cmd: str,
         run_valgrind = False
     full_cmd = fix_command_path(shlex.split(cmd), run_path, shlex.split(params), run_valgrind)
     print(shlex.join(full_cmd), flush=True)
-    env = os.environ
+    env = os.environ.copy()
     if env_add:
-        env = env.copy()
         if meta.get('enable_subst', False):
             env.update((key, val.replace('${problem.problem_dir}', os.getcwd())) for key, val in env_add.items())
         else:
             env.update(env_add)
-    before_children_user = os.times().children_user
+    env.pop('EJ_SCORE_FILE', None)
+    env.pop('EJ_PARTIAL_SCORE', None)
+    real_time_limit = meta.get('real_time_limit', float(os.environ.get('EJUDGE_REAL_TIME_LIMIT_MS', 1000.)) / 1000)
+    time_limit = meta.get('time_limit', float(os.environ.get('EJUDGE_TIME_LIMIT_MS', 1000.)) / 1000)
+    timeout = real_time_limit if is_pipeline else None
+    before_real_time = time.time()
+    before_cpu_times = os.times()
     if interactor:
         interactor = Path(interactor).absolute()
     if checker.startswith('./'):
@@ -437,12 +464,24 @@ def run_solution(input_file: Path, correct_file: Path, inf_file: Path, cmd: str,
         'env': env,
     }
     if is_pipeline:
+        def parse_num(s: str | int) -> int:
+            if isinstance(s, int):
+                return s
+            if s.endswith('K'):
+                return int(s[:-1]) * 1024
+            if s.endswith('M'):
+                return int(s[:-1]) * 1024 * 1024
+            if s.endswith('G'):
+                return int(s[:-1]) * 1024 * 1024 * 1024
+            return int(s)
         limit_names = {
             'max_process_count': resource.RLIMIT_NPROC,
             'max_open_file_count': resource.RLIMIT_NOFILE,
+            'max_vm_size': resource.RLIMIT_AS,
+            'max_rss_size': resource.RLIMIT_RSS,
         }
         limits: dict[int, int] = {
-            rlimit: int(meta[name])
+            rlimit: parse_num(meta[name])
             for name, rlimit in limit_names.items()
             if meta.get(name, None) is not None
         }
@@ -451,7 +490,8 @@ def run_solution(input_file: Path, correct_file: Path, inf_file: Path, cmd: str,
                 for rlimit, limit in limits.items():
                     old = resource.getrlimit(rlimit)
                     resource.setrlimit(rlimit, (limit, limit))
-                    print(f'Changed rlimit {rlimit} from {old} to {resource.getrlimit(rlimit)}', file=sys.stderr)
+                    if rlimit != resource.RLIMIT_NPROC or limit != 50:
+                        print(f'Changed rlimit {rlimit} from {old} to {resource.getrlimit(rlimit)}', file=sys.stderr)
 
                 if user:
                     import pwd
@@ -459,6 +499,7 @@ def run_solution(input_file: Path, correct_file: Path, inf_file: Path, cmd: str,
                     os.setgroups([])
                     os.setgid(pw.pw_gid)
                     os.setuid(pw.pw_uid)
+                    os.umask(0o000)
 
             popen_args['preexec_fn'] = preexec_fn
     if meta.get('check_stderr', False):
@@ -481,8 +522,20 @@ def run_solution(input_file: Path, correct_file: Path, inf_file: Path, cmd: str,
                 try:
                     p.stdout.close()
                     p.stdin.close()
-                    p.wait()
-                    i.wait()
+                    try:
+                        p.wait(timeout=timeout)
+                        remaining_timeout = None
+                        if timeout is not None:
+                            remaining_timeout = max(0, real_time_limit - (time.time() - before_real_time))
+                        i.wait(timeout=remaining_timeout)
+                    except subprocess.TimeoutExpired:
+                        kill_solution_process(p)
+                        terminate_process(i)
+                        try:
+                            i.wait(timeout=1)
+                        except subprocess.TimeoutExpired:
+                            pass
+                        raise RuntimeError(f'Real time limit exceed: {time.time() - before_real_time} > {real_time_limit} secs')
                     if i.returncode != 0:
                         if str(test) not in may_fail_local:
                             if os.path.isfile('output'):
@@ -493,19 +546,24 @@ def run_solution(input_file: Path, correct_file: Path, inf_file: Path, cmd: str,
                     with open('output', 'rb') as f:
                         res = f.read()
                 finally:
-                    i.terminate()
+                    terminate_process(i)
             finally:
-                p.terminate()
+                terminate_process(p)
         else:
             with open(input_file) as fin:
                 popen_args['stdin'] = fin
                 p = subprocess.Popen(full_cmd, **popen_args)
                 try:
-                    res, err = p.communicate()
+                    try:
+                        res, err = p.communicate(timeout=timeout)
+                    except subprocess.TimeoutExpired:
+                        kill_solution_process(p)
+                        res, err = p.communicate()
+                        raise RuntimeError(f'Real time limit exceed: {time.time() - before_real_time} > {real_time_limit} secs')
                     if meta.get('check_stderr', False):
                         res = err
                 finally:
-                    p.terminate()
+                    terminate_process(p)
         if not check_exit_code(p.returncode, meta.get('exit_code', '0')):
             if str(test) not in may_fail_local:
                 print(res)
@@ -552,19 +610,25 @@ def run_solution(input_file: Path, correct_file: Path, inf_file: Path, cmd: str,
         if output_file:
             os.remove(output_file)
 
-    after_children_user = os.times().children_user
-    real_time_limit = meta.get('time_limit', float(os.environ.get('EJUDGE_REAL_TIME_LIMIT_MS', 1.)))
-    if after_children_user - before_children_user > real_time_limit:
+    after_real_time = time.time()
+    after_cpu_times = os.times()
+    real_time = after_real_time - before_real_time
+    if real_time > real_time_limit:
         if is_pipeline:
-            raise RuntimeError(f'Time limit exceed: {after_children_user - before_children_user} > {real_time_limit} secs')
+            raise RuntimeError(f'Real time limit exceed: {real_time} > {real_time_limit} secs')
         else:
-            print('ERROR:', f'Time limit exceed: {after_children_user - before_children_user} > {real_time_limit} secs')
+            print('ERROR:', f'Real time limit exceed: {real_time} > {real_time_limit} secs')
+    cpu_time = after_cpu_times.children_user - before_cpu_times.children_user
+    if cpu_time > time_limit:
+        if is_pipeline:
+            raise RuntimeError(f'Time limit exceed: {cpu_time} > {time_limit} secs')
+        else:
+            print('ERROR:', f'Time limit exceed: {cpu_time} > {time_limit} secs')
     return res
 
 
 def parse_inf_file(f):
     res = {
-        'time_limit': float(os.environ.get('EJUDGE_REAL_TIME_LIMIT_MS', 1.)),
         'max_process_count': 50,
     }  # type: dict[str, tp.Any]
 
@@ -591,7 +655,10 @@ def parse_inf_file(f):
     def parse_param(key: str, val: tp.Any):
         if key in flags:
             if not isinstance(val, bool):
-                raise RuntimeError(f'Unsupported env {key}="{val}"')
+                try:
+                    val = bool(int(val))
+                except Exception as e:
+                    raise RuntimeError(f'Unsupported flag {key}="{val}"') from e
             res[key] = val
         elif key == 'params':
             if key in res:
@@ -608,16 +675,16 @@ def parse_inf_file(f):
             parse_env(val, res[key])
         elif key == 'comment':
             pass
-        elif key == 'time_limit_ms' or key == 'real_time_limit_ms':
+        elif key == 'time_limit_ms':
             res['time_limit'] = int(val) / 1000
+        elif key == 'real_time_limit_ms':
+            res['real_time_limit'] = int(val) / 1000
         elif key == 'exit_code':
             if key in res:
                 raise RuntimeError("Duplicated params")
             res[key] = val
-        elif key == 'max_process_count' or key == 'max_open_file_count':
+        elif key == 'max_process_count' or key == 'max_open_file_count' or key == 'max_vm_size' or key == 'max_rss_size':
             res[key] = val
-        elif key == 'max_vm_size' or key == 'max_rss_size':
-            pass  # ignore
         else:
             raise RuntimeError(f"Unknown inf param {key} = {val}")
 
@@ -650,7 +717,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--prepare-answers', action='store_true')
     parser.add_argument('--output-file', required=False)
-    parser.add_argument('--source-file', default='solution.*')
+    parser.add_argument('--source-file', nargs='+', default=['solution.*'])
     parser.add_argument('--run-cmd', default='./solution')
     parser.add_argument('--checker', default='cmp')
     parser.add_argument('--interactor', required=False)
@@ -668,16 +735,26 @@ def main():
     retests_amount = int(os.environ.get('EJ_RETESTS_AMOUNT', 1))
     args.force_check_style = os.environ.get('NEJUDGE_FORCE_CHECK_STYLE', None) == "1"
 
+    partial_score = os.environ.get('EJ_PARTIAL_SCORE') == "1" and not args.prepare_answers
+    score_file = os.environ.get('EJ_SCORE_FILE')
+
     if is_pipeline:
         args.may_fail_local = []
     else:
         args.user = None
 
-    check_style(args.source_file, not (args.force_check_style or not is_pipeline))
+    for source_file in args.source_file:
+        check_style(source_file, not (args.force_check_style or not is_pipeline))
+
+    all_tests = sorted(Path('tests').glob('*.dat'))
+    if not all_tests:
+        raise RuntimeError('No tests found')
+
+    failed_tests: set[str] = set()
 
     for cnt in range(retests_amount):
         print(f"Trying tests #{cnt}")
-        for test in sorted(Path('tests').glob('*.dat')):
+        for test in all_tests:
             inf = Path(str(test).removesuffix('.dat') + '.inf')
             ans = Path(str(test).removesuffix('.dat') + '.ans')
             dirent = Path(str(test).removesuffix('.dat') + '.dir')
@@ -693,13 +770,30 @@ def main():
                     meta = parse_inf_file(f)
             if not ans.is_file() and not args.prepare_answers:
                 raise RuntimeError("No answer for test " + test.name)
-            res = run_solution(test, ans, inf, args.run_cmd, meta.get('params', ''), args.output_file, meta.get('environ'),
-                               args.interactor, args.initializer, args.user, meta, is_pipeline, dirent, args.static_copy,
-                               args.input_filename, args.checker, args.may_fail_local, skip_tests=args.prepare_answers,
-                               run_initializer_till_end=args.initializer_run_till_end, run_valgrind=args.valgrind)
+            try:
+                res = run_solution(test, ans, inf, args.run_cmd, meta.get('params', ''), args.output_file, meta.get('environ'),
+                                   args.interactor, args.initializer, args.user, meta, is_pipeline, dirent, args.static_copy,
+                                   args.input_filename, args.checker, args.may_fail_local, skip_tests=args.prepare_answers,
+                                   run_initializer_till_end=args.initializer_run_till_end, run_valgrind=args.valgrind)
+            except RuntimeError as e:
+                if not partial_score:
+                    raise
+                print(f"Test {test} failed: {e}")
+                failed_tests.add(str(test))
+                continue
             if args.prepare_answers:
                 with open(ans, 'wb') as fout:
                     fout.write(res)
+
+    if partial_score:
+        total = len(all_tests)
+        passed = total - len(failed_tests)
+        score = passed / total if total else 0.0
+        print(f"Partial scoring: {passed}/{total} tests passed (score {score:.4f})")
+        if score_file:
+            with open(score_file, 'w') as f:
+                json.dump({'passed': passed, 'total': total, 'score': score}, f)
+        return
 
     print("All tests passed")
 

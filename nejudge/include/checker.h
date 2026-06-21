@@ -106,6 +106,16 @@ void checker_OK(void) {
     exit(0);
 }
 
+void fatal_PE(char const *format, ...) {
+    va_list args;
+
+    va_start(args, format);
+    vfprintf(stderr, format, args);
+    va_end(args);
+    fprintf(stderr, "\n");
+    exit(RUN_PRESENTATION_ERR);
+}
+
 void fatal_WA(char const *format, ...) {
     va_list args;
 
@@ -149,6 +159,36 @@ checker_read_file_f(FILE *f, char **out, size_t *out_len)
     }
     if (ferror(f)) {
         fatal_CF("Input error: %s", strerror(errno));
+    }
+    if (!buf_len) {
+        buf = (unsigned char*) malloc(1);
+        buf[0] = 0;
+        buf_len = 0;
+    }
+    if (out) *out = (char*)buf;
+    if (out_len) *out_len = buf_len;
+}
+
+void
+checker_read_file(int fd, char **out, size_t *out_len)
+{
+    unsigned char read_buf[512];
+    unsigned char *buf = 0;
+    size_t buf_len = 0, read_len = 0;
+
+    while (1) {
+        read_len = read(fd, read_buf, sizeof(read_buf));
+        if (!read_len) break;
+        if (!buf_len) {
+            buf = (unsigned char*) calloc(read_len + 1, 1);
+            memcpy(buf, read_buf, read_len);
+            buf_len = read_len;
+        } else {
+            buf = (unsigned char*) realloc(buf, buf_len + read_len + 1);
+            memcpy(buf + buf_len, read_buf, read_len);
+            buf_len += read_len;
+            buf[buf_len] = 0;
+        }
     }
     if (!buf_len) {
         buf = (unsigned char*) malloc(1);
