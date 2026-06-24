@@ -1,9 +1,7 @@
         .intel_syntax noprefix
         .text
-        .global wrap
         .global tarshtein
 
-wrap:
 tarshtein:
         xor r8, r8
 
